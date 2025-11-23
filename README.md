@@ -69,8 +69,8 @@ This utility follows strict safety principles:
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/mac-speed-utility.git
-cd mac-speed-utility
+git clone https://github.com/sugumarthangavelusamy/make-mac-faster.git
+cd make-mac-faster
 
 # Make the script executable
 chmod +x mac-optimizer.sh
@@ -83,7 +83,7 @@ chmod +x mac-optimizer.sh
 
 ```bash
 # Download the script
-curl -O https://raw.githubusercontent.com/yourusername/mac-speed-utility/main/mac-optimizer.sh
+curl -O https://raw.githubusercontent.com/sugumarthangavelusamy/make-mac-faster/main/mac-optimizer.sh
 
 # Make it executable
 chmod +x mac-optimizer.sh
@@ -221,7 +221,7 @@ For detailed feature specifications and implementation details, see:
 ## 💬 Support
 
 If you encounter any issues or have questions:
-1. Check the [Issues](https://github.com/yourusername/mac-speed-utility/issues) page
+1. Check the [Issues](https://github.com/sugumarthangavelusamy/make-mac-faster/issues) page
 2. Review the log file at `~/Library/Logs/mac-optimizer.log`
 3. Open a new issue with details about your system and the problem
 
