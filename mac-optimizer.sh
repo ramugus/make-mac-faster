@@ -832,6 +832,508 @@ cleanup_dev_tools() {
 }
 
 # ============================================================================
+# DUPLICATE FILE FINDER
+# ============================================================================
+
+find_duplicates() {
+    print_section "Duplicate File Finder"
+    
+    print_info "Scanning for duplicate files..."
+    print_info "This may take several minutes depending on file count..."
+    echo ""
+    
+    # Search in user directories only
+    local search_dirs=(
+        "$HOME/Downloads"
+        "$HOME/Documents"
+        "$HOME/Desktop"
+    )
+    
+    local temp_file=$(mktemp)
+    local hash_file=$(mktemp)
+    
+    # Find all files and calculate MD5 hashes
+    print_info "Calculating file hashes..."
+    for dir in "${search_dirs[@]}"; do
+        if [ -d "$dir" ]; then
+            find "$dir" -type f -size +1M 2>/dev/null | while read -r file; do
+                if [ -f "$file" ]; then
+                    local hash=$(md5 -q "$file" 2>/dev/null)
+                    local size=$(stat -f%z "$file" 2>/dev/null)
+                    echo "$hash|$size|$file" >> "$hash_file"
+                fi
+            done
+        fi
+    done
+    
+    # Find duplicates (same hash)
+    if [ ! -s "$hash_file" ]; then
+        print_info "No files found to scan."
+        rm "$hash_file" "$temp_file"
+        read -p "Press Enter to continue..."
+        return
+    fi
+    
+    # Group by hash and find duplicates
+    sort "$hash_file" | awk -F'|' '{
+        if (hash != $1) {
+            if (count > 1) {
+                for (i in files) print files[i]
+                print "---"
+            }
+            hash = $1
+            size = $2
+            delete files
+            count = 0
+        }
+        files[++count] = $0
+    }
+    END {
+        if (count > 1) {
+            for (i in files) print files[i]
+        }
+    }' > "$temp_file"
+    
+    if [ ! -s "$temp_file" ]; then
+        print_success "No duplicate files found!"
+        rm "$hash_file" "$temp_file"
+        read -p "Press Enter to continue..."
+        return
+    fi
+    
+    # Display duplicates
+    print_warning "Found duplicate files:"
+    echo ""
+    
+    local total_waste=0
+    local group=1
+    
+    while IFS='|' read -r hash size file; do
+        if [ "$file" = "---" ]; then
+            echo ""
+            group=$((group + 1))
+        else
+            local size_human=$(bytes_to_human "$size")
+            printf "  [Group %d] %s - %s\n" "$group" "$size_human" "$file"
+            total_waste=$((total_waste + size))
+        fi
+    done < "$temp_file"
+    
+    echo ""
+    print_info "Total wasted space: $(bytes_to_human $total_waste)"
+    echo ""
+    print_warning "Review duplicates manually and delete from Finder for safety."
+    
+    rm "$hash_file" "$temp_file"
+    
+    echo ""
+    read -p "Press Enter to continue..."
+}
+
+# ============================================================================
+# APP SIZE ANALYZER
+# ============================================================================
+
+analyze_app_sizes() {
+    print_section "App Size Analyzer"
+    
+    print_info "Analyzing installed applications..."
+    print_info "This may take a minute..."
+    echo ""
+    
+    local temp_file=$(mktemp)
+    
+    # Scan /Applications
+    if [ -d "/Applications" ]; then
+        find /Applications -maxdepth 1 -name "*.app" 2>/dev/null | while read -r app; do
+            local size=$(du -sk "$app" 2>/dev/null | awk '{print $1}')
+            local name=$(basename "$app" .app)
+            echo "$size|$name|$app" >> "$temp_file"
+        done
+    fi
+    
+    # Scan user Applications
+    if [ -d "$HOME/Applications" ]; then
+        find "$HOME/Applications" -maxdepth 1 -name "*.app" 2>/dev/null | while read -r app; do
+            local size=$(du -sk "$app" 2>/dev/null | awk '{print $1}')
+            local name=$(basename "$app" .app)
+            echo "$size|$name|$app" >> "$temp_file"
+        done
+    fi
+    
+    if [ ! -s "$temp_file" ]; then
+        print_info "No applications found."
+        rm "$temp_file"
+        read -p "Press Enter to continue..."
+        return
+    fi
+    
+    # Display top 20 largest apps
+    print_success "Top 20 Largest Applications:"
+    echo ""
+    printf "%-10s %-40s\n" "SIZE" "APPLICATION"
+    print_color "$BLUE" "────────────────────────────────────────────────────────────────"
+    
+    sort -rn "$temp_file" | head -20 | while IFS='|' read -r size name path; do
+        local size_human=$(bytes_to_human $((size * 1024)))
+        printf "%-10s %-40s\n" "$size_human" "$name"
+    done
+    
+    # Calculate total size
+    local total_size=$(awk -F'|' '{sum += $1} END {print sum}' "$temp_file")
+    echo ""
+    print_info "Total applications size: $(bytes_to_human $((total_size * 1024)))"
+    
+    # Highlight known space hogs
+    echo ""
+    print_color "$CYAN" "Known Space Hogs:"
+    grep -iE "Xcode|Android Studio|Docker|Visual Studio" "$temp_file" | sort -rn | while IFS='|' read -r size name path; do
+        local size_human=$(bytes_to_human $((size * 1024)))
+        printf "  • %-40s %s\n" "$name" "$size_human"
+    done
+    
+    rm "$temp_file"
+    
+    echo ""
+    read -p "Press Enter to continue..."
+}
+
+# ============================================================================
+# TIME MACHINE LOCAL SNAPSHOTS CLEANER
+# ============================================================================
+
+clean_tm_snapshots() {
+    print_section "Time Machine Local Snapshots Cleaner"
+    
+    print_info "Checking for Time Machine local snapshots..."
+    echo ""
+    
+    # List local snapshots
+    local snapshots=$(tmutil listlocalsnapshots / 2>/dev/null | grep "com.apple.TimeMachine")
+    
+    if [ -z "$snapshots" ]; then
+        print_success "No local snapshots found."
+        read -p "Press Enter to continue..."
+        return
+    fi
+    
+    # Count snapshots
+    local count=$(echo "$snapshots" | wc -l | tr -d ' ')
+    print_warning "Found $count local Time Machine snapshots"
+    echo ""
+    
+    # Show snapshots
+    echo "$snapshots" | head -10 | while read -r snapshot; do
+        echo "  • $snapshot"
+    done
+    
+    if [ "$count" -gt 10 ]; then
+        echo "  ... and $((count - 10)) more"
+    fi
+    
+    echo ""
+    print_info "Local snapshots can consume significant disk space."
+    
+    if ! confirm_action "Do you want to delete all local snapshots?"; then
+        print_info "Snapshot cleanup cancelled."
+        return
+    fi
+    
+    print_info "Deleting local snapshots..."
+    
+    # Delete snapshots
+    echo "$snapshots" | while read -r snapshot; do
+        local snapshot_date=$(echo "$snapshot" | sed 's/com.apple.TimeMachine.//')
+        sudo tmutil deletelocalsnapshots "$snapshot_date" 2>/dev/null && \
+            print_success "Deleted: $snapshot_date" || \
+            print_warning "Failed to delete: $snapshot_date"
+    done
+    
+    echo ""
+    print_success "Time Machine snapshot cleanup complete!"
+    
+    echo ""
+    read -p "Press Enter to continue..."
+}
+
+# ============================================================================
+# iOS BACKUP MANAGER
+# ============================================================================
+
+manage_ios_backups() {
+    print_section "iOS Backup Manager"
+    
+    local backup_dir="$HOME/Library/Application Support/MobileSync/Backup"
+    
+    if [ ! -d "$backup_dir" ]; then
+        print_info "No iOS backups found."
+        read -p "Press Enter to continue..."
+        return
+    fi
+    
+    print_info "Analyzing iOS backups..."
+    echo ""
+    
+    # Calculate total backup size
+    local total_size=$(du -sk "$backup_dir" 2>/dev/null | awk '{print $1}')
+    
+    if [ "$total_size" -eq 0 ]; then
+        print_info "No iOS backups found."
+        read -p "Press Enter to continue..."
+        return
+    fi
+    
+    print_warning "iOS backups location: $backup_dir"
+    print_warning "Total backup size: $(bytes_to_human $((total_size * 1024)))"
+    echo ""
+    
+    # List individual backups
+    local backup_count=0
+    find "$backup_dir" -maxdepth 1 -type d 2>/dev/null | tail -n +2 | while read -r backup; do
+        local size=$(du -sk "$backup" 2>/dev/null | awk '{print $1}')
+        local name=$(basename "$backup")
+        local date=$(stat -f%Sm -t "%Y-%m-%d %H:%M" "$backup" 2>/dev/null)
+        printf "  • %s - %s (Modified: %s)\n" "$(bytes_to_human $((size * 1024)))" "$name" "$date"
+        backup_count=$((backup_count + 1))
+    done
+    
+    echo ""
+    print_info "Found $backup_count backup(s)"
+    echo ""
+    print_warning "Note: Deleting backups is permanent. Ensure you have recent iCloud backups!"
+    
+    if confirm_action "Do you want to delete ALL iOS backups?"; then
+        print_info "Deleting iOS backups..."
+        rm -rf "$backup_dir"/*
+        print_success "iOS backups deleted! Freed: $(bytes_to_human $((total_size * 1024)))"
+    else
+        print_info "iOS backup cleanup cancelled."
+    fi
+    
+    echo ""
+    read -p "Press Enter to continue..."
+}
+
+# ============================================================================
+# DOWNLOAD FOLDER ORGANIZER
+# ============================================================================
+
+organize_downloads() {
+    print_section "Download Folder Organizer"
+    
+    local downloads_dir="$HOME/Downloads"
+    
+    if [ ! -d "$downloads_dir" ]; then
+        print_error "Downloads folder not found."
+        read -p "Press Enter to continue..."
+        return
+    fi
+    
+    print_info "Analyzing Downloads folder..."
+    echo ""
+    
+    # Count files
+    local file_count=$(find "$downloads_dir" -maxdepth 1 -type f 2>/dev/null | wc -l | tr -d ' ')
+    local total_size=$(du -sk "$downloads_dir" 2>/dev/null | awk '{print $1}')
+    
+    print_info "Files in Downloads: $file_count"
+    print_info "Total size: $(bytes_to_human $((total_size * 1024)))"
+    echo ""
+    
+    if [ "$file_count" -eq 0 ]; then
+        print_success "Downloads folder is already empty!"
+        read -p "Press Enter to continue..."
+        return
+    fi
+    
+    print_color "$CYAN" "Organization options:"
+    echo "  1) Delete files older than 30 days"
+    echo "  2) Delete files older than 90 days"
+    echo "  3) Organize by file type (Images, Documents, Videos, etc.)"
+    echo "  4) Show largest files in Downloads"
+    echo "  0) Cancel"
+    echo ""
+    
+    read -p "Select option [0-4]: " choice
+    
+    case $choice in
+        1)
+            if confirm_action "Delete files older than 30 days?"; then
+                local count=$(find "$downloads_dir" -maxdepth 1 -type f -mtime +30 2>/dev/null | wc -l | tr -d ' ')
+                find "$downloads_dir" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null
+                print_success "Deleted $count files older than 30 days"
+            fi
+            ;;
+        2)
+            if confirm_action "Delete files older than 90 days?"; then
+                local count=$(find "$downloads_dir" -maxdepth 1 -type f -mtime +90 2>/dev/null | wc -l | tr -d ' ')
+                find "$downloads_dir" -maxdepth 1 -type f -mtime +90 -delete 2>/dev/null
+                print_success "Deleted $count files older than 90 days"
+            fi
+            ;;
+        3)
+            if confirm_action "Organize files by type?"; then
+                print_info "Creating folders..."
+                mkdir -p "$downloads_dir/Images" "$downloads_dir/Documents" "$downloads_dir/Videos" "$downloads_dir/Archives" "$downloads_dir/Other"
+                
+                # Move files by extension
+                find "$downloads_dir" -maxdepth 1 -type f 2>/dev/null | while read -r file; do
+                    local ext="${file##*.}"
+                    case "$ext" in
+                        jpg|jpeg|png|gif|bmp|svg|webp|heic)
+                            mv "$file" "$downloads_dir/Images/" 2>/dev/null
+                            ;;
+                        pdf|doc|docx|txt|rtf|pages|xlsx|xls|ppt|pptx)
+                            mv "$file" "$downloads_dir/Documents/" 2>/dev/null
+                            ;;
+                        mp4|mov|avi|mkv|flv|wmv|m4v)
+                            mv "$file" "$downloads_dir/Videos/" 2>/dev/null
+                            ;;
+                        zip|tar|gz|rar|7z|dmg|pkg)
+                            mv "$file" "$downloads_dir/Archives/" 2>/dev/null
+                            ;;
+                        *)
+                            mv "$file" "$downloads_dir/Other/" 2>/dev/null
+                            ;;
+                    esac
+                done
+                print_success "Files organized by type!"
+            fi
+            ;;
+        4)
+            print_info "Largest files in Downloads:"
+            echo ""
+            find "$downloads_dir" -maxdepth 1 -type f -exec du -sk {} \; 2>/dev/null | \
+                sort -rn | head -20 | while read -r size file; do
+                printf "  %s - %s\n" "$(bytes_to_human $((size * 1024)))" "$(basename "$file")"
+            done
+            ;;
+        0)
+            print_info "Cancelled."
+            ;;
+        *)
+            print_error "Invalid option."
+            ;;
+    esac
+    
+    echo ""
+    read -p "Press Enter to continue..."
+}
+
+# ============================================================================
+# SYSTEM REPORT GENERATOR
+# ============================================================================
+
+generate_system_report() {
+    print_section "System Report Generator"
+    
+    local report_file="$HOME/Desktop/mac-optimizer-report-$(date +%Y%m%d-%H%M%S).txt"
+    
+    print_info "Generating comprehensive system report..."
+    echo ""
+    
+    {
+        echo "========================================"
+        echo "macOS Speed Utility - System Report"
+        echo "Generated: $(date)"
+        echo "========================================"
+        echo ""
+        
+        echo "SYSTEM INFORMATION"
+        echo "----------------------------------------"
+        echo "macOS Version: $(sw_vers -productVersion)"
+        echo "Build: $(sw_vers -buildVersion)"
+        echo "Model: $(sysctl -n hw.model)"
+        echo "CPU: $(sysctl -n machdep.cpu.brand_string)"
+        echo "CPU Cores: $(sysctl -n hw.ncpu)"
+        echo "RAM: $(sysctl -n hw.memsize | awk '{printf "%.2f GB", $1/1073741824}')"
+        echo ""
+        
+        echo "DISK USAGE"
+        echo "----------------------------------------"
+        df -h | grep -E "Filesystem|/dev/disk"
+        echo ""
+        
+        echo "MEMORY USAGE"
+        echo "----------------------------------------"
+        vm_stat | perl -ne '/page size of (\d+)/ and $size=$1; /Pages\s+([^:]+)[^\d]+(\d+)/ and printf("%-16s % 16.2f MB\n", "$1:", $2 * $size / 1048576);'
+        echo ""
+        
+        echo "TOP PROCESSES (CPU)"
+        echo "----------------------------------------"
+        ps aux | sort -rk 3 | head -11 | awk '{printf "%-25s %5s%% CPU  %5s%% MEM\n", substr($11,1,25), $3, $4}'
+        echo ""
+        
+        echo "TOP PROCESSES (MEMORY)"
+        echo "----------------------------------------"
+        ps aux | sort -rk 4 | head -11 | awk '{printf "%-25s %5s%% CPU  %5s%% MEM\n", substr($11,1,25), $3, $4}'
+        echo ""
+        
+        echo "STARTUP ITEMS"
+        echo "----------------------------------------"
+        echo "Login Items:"
+        osascript -e 'tell application "System Events" to get the name of every login item' 2>/dev/null | tr ',' '\n' || echo "None"
+        echo ""
+        echo "User Launch Agents:"
+        ls -1 "$HOME/Library/LaunchAgents" 2>/dev/null || echo "None"
+        echo ""
+        
+        echo "LARGEST APPLICATIONS"
+        echo "----------------------------------------"
+        find /Applications -maxdepth 1 -name "*.app" -exec du -sk {} \; 2>/dev/null | \
+            sort -rn | head -10 | while read -r size app; do
+            printf "%-10s %s\n" "$(awk "BEGIN {printf \"%.2f GB\", $size/1048576}")" "$(basename "$app" .app)"
+        done
+        echo ""
+        
+        echo "CACHE SIZES"
+        echo "----------------------------------------"
+        echo "User Caches: $(du -sh "$HOME/Library/Caches" 2>/dev/null | awk '{print $1}')"
+        echo "User Logs: $(du -sh "$HOME/Library/Logs" 2>/dev/null | awk '{print $1}')"
+        echo "Temp Files: $(du -sh /tmp 2>/dev/null | awk '{print $1}')"
+        echo ""
+        
+        if [ -d "$HOME/Library/Developer/Xcode" ]; then
+            echo "XCODE DATA"
+            echo "----------------------------------------"
+            echo "Derived Data: $(du -sh "$HOME/Library/Developer/Xcode/DerivedData" 2>/dev/null | awk '{print $1}')"
+            echo "Archives: $(du -sh "$HOME/Library/Developer/Xcode/Archives" 2>/dev/null | awk '{print $1}')"
+            echo ""
+        fi
+        
+        if pmset -g batt &>/dev/null; then
+            echo "BATTERY HEALTH"
+            echo "----------------------------------------"
+            pmset -g batt
+            echo ""
+        fi
+        
+        echo "NETWORK CONFIGURATION"
+        echo "----------------------------------------"
+        local network_service=$(networksetup -listallnetworkservices | grep -v "^An asterisk" | head -1)
+        echo "Active Service: $network_service"
+        echo "DNS Servers: $(networksetup -getdnsservers "$network_service" 2>/dev/null)"
+        echo ""
+        
+        echo "========================================"
+        echo "End of Report"
+        echo "========================================"
+        
+    } > "$report_file"
+    
+    print_success "System report generated!"
+    print_info "Report saved to: $report_file"
+    echo ""
+    
+    if confirm_action "Do you want to open the report?"; then
+        open "$report_file"
+    fi
+    
+    echo ""
+    read -p "Press Enter to continue..."
+}
+
+# ============================================================================
 # AUTO-OPTIMIZE MODE
 # ============================================================================
 
@@ -897,31 +1399,39 @@ show_menu() {
     print_color "$GREEN" "  System Overview:"
     echo "    1) System Dashboard"
     echo "    2) System Information"
+    echo "    3) Generate System Report"
     echo ""
     print_color "$GREEN" "  Cleanup Tools:"
-    echo "    3) Clean Caches & Logs"
-    echo "    4) Find Large Files"
-    echo "    5) Empty Trash"
+    echo "    4) Clean Caches & Logs"
+    echo "    5) Find Large Files"
+    echo "    6) Find Duplicate Files"
+    echo "    7) Empty Trash"
     echo ""
     print_color "$GREEN" "  Performance:"
-    echo "    6) Free Memory (Purge)"
-    echo "    7) Manage Startup Items"
-    echo "    8) Inspect Processes"
+    echo "    8) Free Memory (Purge)"
+    echo "    9) Manage Startup Items"
+    echo "   10) Inspect Processes"
     echo ""
     print_color "$GREEN" "  Disk & Health:"
-    echo "    9) Check Disk Health"
+    echo "   11) Check Disk Health"
+    echo "   12) Analyze App Sizes"
+    echo "   13) Clean Time Machine Snapshots"
+    echo "   14) Manage iOS Backups"
     echo ""
     print_color "$GREEN" "  Network:"
-    echo "   10) Switch DNS Provider"
-    echo "   11) Flush DNS Cache"
+    echo "   15) Switch DNS Provider"
+    echo "   16) Flush DNS Cache"
+    echo ""
+    print_color "$GREEN" "  Organization:"
+    echo "   17) Organize Downloads Folder"
     echo ""
     print_color "$GREEN" "  Developer Tools:"
-    echo "   12) Xcode Cleanup"
-    echo "   13) Docker Cleanup"
-    echo "   14) npm/Homebrew Cleanup"
+    echo "   18) Xcode Cleanup"
+    echo "   19) Docker Cleanup"
+    echo "   20) npm/Homebrew Cleanup"
     echo ""
     print_color "$YELLOW" "  Quick Actions:"
-    echo "   15) 🚀 Auto-Optimize (One-Click)"
+    echo "   21) 🚀 Auto-Optimize (One-Click)"
     echo ""
     print_color "$RED" "    0) Exit"
     echo ""
@@ -945,30 +1455,36 @@ main() {
     # Main loop
     while true; do
         show_menu
-        read -p "$(echo -e "${CYAN}Select an option [0-15]: ${NC}")" choice
+        read -p "$(echo -e "${CYAN}Select an option [0-21]: ${NC}")" choice
         
         case $choice in
             1) show_dashboard ;;
             2) get_system_info ;;
-            3) clean_caches ;;
-            4) find_large_files ;;
-            5) 
+            3) generate_system_report ;;
+            4) clean_caches ;;
+            5) find_large_files ;;
+            6) find_duplicates ;;
+            7) 
                 if confirm_action "Empty Trash?"; then
                     rm -rf ~/.Trash/*
                     print_success "Trash emptied"
                     read -p "Press Enter to continue..."
                 fi
                 ;;
-            6) clean_memory ;;
-            7) manage_startup_items ;;
-            8) inspect_processes ;;
-            9) check_disk_health ;;
-            10) switch_dns ;;
-            11) flush_dns ;;
-            12) cleanup_xcode ;;
-            13) cleanup_docker ;;
-            14) cleanup_dev_tools ;;
-            15) auto_optimize ;;
+            8) clean_memory ;;
+            9) manage_startup_items ;;
+            10) inspect_processes ;;
+            11) check_disk_health ;;
+            12) analyze_app_sizes ;;
+            13) clean_tm_snapshots ;;
+            14) manage_ios_backups ;;
+            15) switch_dns ;;
+            16) flush_dns ;;
+            17) organize_downloads ;;
+            18) cleanup_xcode ;;
+            19) cleanup_docker ;;
+            20) cleanup_dev_tools ;;
+            21) auto_optimize ;;
             0)
                 print_color "$CYAN" "Thank you for using $SCRIPT_NAME!"
                 log_message "INFO" "macOS Speed Utility exited"

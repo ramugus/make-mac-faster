@@ -18,7 +18,10 @@ Run a complete, safe optimization routine in seconds:
 ### 🧹 System Cleanup
 - **Cache Cleaner** - Safely remove user caches, app-specific caches (Chrome, Safari, VS Code, Slack), and old logs
 - **Large File Finder** - Locate files >500MB with smart categorization
+- **Duplicate File Finder** - Hash-based MD5 detection to find and remove duplicate files
 - **Trash Management** - Quick empty trash option
+- **Time Machine Snapshots** - Clean local Time Machine snapshots that consume disk space
+- **iOS Backup Manager** - Manage and remove old iPhone/iPad backups
 
 ### ⚡ Performance Optimization
 - **Memory Purge** - Free inactive RAM using macOS built-in `purge` command
@@ -28,11 +31,16 @@ Run a complete, safe optimization routine in seconds:
 ### 💾 Disk & Health Monitoring
 - **Real-time Dashboard** - CPU, RAM, disk usage with color-coded health indicators (🟢🟡🔴)
 - **Disk Health Monitor** - SMART status, volume usage, First Aid verification
+- **App Size Analyzer** - Deep scan of installed apps showing top 20 largest applications
 - **Battery Health** - Cycle count, capacity, health status (MacBooks)
+- **System Report Generator** - Comprehensive health report saved to Desktop
 
 ### 🌐 Network Tools
 - **DNS Switcher** - Quick switch between Cloudflare (1.1.1.1), Google DNS (8.8.8.8), Quad9 (9.9.9.9), or default
 - **DNS Cache Flush** - Clear DNS cache for faster resolution
+
+### 📁 Organization Tools
+- **Download Folder Organizer** - Auto-organize by file type, delete old files, or find largest downloads
 
 ### 👨‍💻 Developer Tools
 - **Xcode Cleanup** - Remove derived data and archives (can free 10-40GB!)
@@ -108,31 +116,39 @@ Main Menu:
   System Overview:
     1) System Dashboard
     2) System Information
+    3) Generate System Report
 
   Cleanup Tools:
-    3) Clean Caches & Logs
-    4) Find Large Files
-    5) Empty Trash
+    4) Clean Caches & Logs
+    5) Find Large Files
+    6) Find Duplicate Files
+    7) Empty Trash
 
   Performance:
-    6) Free Memory (Purge)
-    7) Manage Startup Items
-    8) Inspect Processes
+    8) Free Memory (Purge)
+    9) Manage Startup Items
+   10) Inspect Processes
 
   Disk & Health:
-    9) Check Disk Health
+   11) Check Disk Health
+   12) Analyze App Sizes
+   13) Clean Time Machine Snapshots
+   14) Manage iOS Backups
 
   Network:
-   10) Switch DNS Provider
-   11) Flush DNS Cache
+   15) Switch DNS Provider
+   16) Flush DNS Cache
+
+  Organization:
+   17) Organize Downloads Folder
 
   Developer Tools:
-   12) Xcode Cleanup
-   13) Docker Cleanup
-   14) npm/Homebrew Cleanup
+   18) Xcode Cleanup
+   19) Docker Cleanup
+   20) npm/Homebrew Cleanup
 
   Quick Actions:
-   15) 🚀 Auto-Optimize (One-Click)
+   21) 🚀 Auto-Optimize (One-Click)
 
     0) Exit
 ```
